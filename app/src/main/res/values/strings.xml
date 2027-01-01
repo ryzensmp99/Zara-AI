@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zara AI</string>
+    <string name="accessibility_service_label">Zara AI Screen Assistant</string>
+    <string name="accessibility_service_description">Allows Zara AI to read on-screen text, summarize visible content, scroll, click requested items, and run Home, Back, or Recent navigation commands when requested by you.</string>
+</resources>
