@@ -24,4 +24,12 @@ Futuristic Android AI Assistant built with Kotlin, Jetpack Compose, Material 3 o
 - Room database storing chat threads, messages, and local memory notes.
 
 ## Building with GitHub Actions
-Push to `main` or `master` (or trigger `workflow_dispatch`) to build `ZaraAI-Debug-APK`.
+Push to `main` or `master` (or trigger `workflow_dispatch`) to build and upload the signed release APK `ZaraAI.apk`.
+
+To sign with your permanent release keystore, add these GitHub repository secrets:
+- `KEYSTORE_BASE64`
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+
+If `KEYSTORE_BASE64` is not set yet, the workflow automatically generates a temporary release keystore with `keytool` so the build still succeeds and outputs a signed `ZaraAI.apk`.
