@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +36,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -51,7 +56,8 @@ import com.zaraai.assistant.ui.theme.ZaraViolet
 fun FuturisticBackdrop(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
-) {
+)
+{
     val transition = rememberInfiniteTransition(label = "backdrop_glow")
     val shift by transition.animateFloat(
         initialValue = 0f,
@@ -126,69 +132,128 @@ fun GlassPillButton(
     icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    active: Boolean = false,
-    accent: Color = ZaraCyan
+    tint: Color = ZaraCyan
 ) {
-    val shape = RoundedCornerShape(50)
-    val bg = if (active) accent.copy(alpha = 0.20f) else GlassSurface
-    val stroke = if (active) accent.copy(alpha = 0.65f) else GlassBorder
     Surface(
         modifier = modifier
-            .clip(shape)
+            .clip(CircleShape)
             .clickable(onClick = onClick),
-        shape = shape,
-        color = bg,
-        border = BorderStroke(1.dp, stroke)
+        shape = CircleShape,
+        color = GlassSurface,
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) accent else TextPrimary,
+                tint = tint,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (active) accent else TextPrimary
+                color = TextPrimary
             )
         }
     }
 }
 
 @Composable
-fun StatusBadge(
-    label: String,
-    dotColor: Color,
-    modifier: Modifier = Modifier
+fun ZaraLogo(
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp
 ) {
-    val shape = RoundedCornerShape(50)
-    Surface(
-        modifier = modifier,
-        shape = shape,
-        color = GlassSurface,
-        border = BorderStroke(1.dp, dotColor.copy(alpha = 0.45f))
+    val transition = rememberInfiniteTransition(label = "zara_logo_glow")
+    val glowPulse by transition.animateFloat(
+        initialValue = 0.7f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "z_pulse"
+    )
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val center = Offset(w / 2f, h / 2f)
+            val radius = w.coerceAtMost(h) / 2f
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        ZaraCyan.copy(alpha = 0.28f * glowPulse),
+                        ZaraViolet.copy(alpha = 0.16f * glowPulse),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = radius
+                ),
+                radius = radius,
+                center = center
             )
-            Spacer(modifier = Modifier.width(7.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextPrimary
+
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF0E1B33), Color(0xFF090F20))
+                ),
+                radius = radius * 0.80f,
+                center = center
+            )
+
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = listOf(ZaraCyan.copy(alpha = 0.9f), ZaraViolet.copy(alpha = 0.85f))
+                ),
+                radius = radius * 0.80f,
+                center = center,
+                style = Stroke(width = w * 0.055f)
+            )
+
+            val left = w * 0.31f
+            val right = w * 0.69f
+            val top = h * 0.31f
+            val bottom = h * 0.69f
+            val zPath = Path().apply {
+                moveTo(left, top)
+                lineTo(right, top)
+                lineTo(left, bottom)
+                lineTo(right, bottom)
+            }
+
+            drawPath(
+                path = zPath,
+                brush = Brush.linearGradient(
+                    colors = listOf(ZaraCyan, Color.White, ZaraViolet)
+                ),
+                style = Stroke(
+                    width = w * 0.16f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                ),
+                alpha = 0.22f * glowPulse
+            )
+
+            drawPath(
+                path = zPath,
+                brush = Brush.linearGradient(
+                    colors = listOf(ZaraCyan, Color(0xFFE9F8FF), ZaraViolet)
+                ),
+                style = Stroke(
+                    width = w * 0.095f,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
             )
         }
     }
