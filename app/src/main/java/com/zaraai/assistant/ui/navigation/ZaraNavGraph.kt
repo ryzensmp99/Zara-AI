@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -16,6 +17,7 @@ import com.zaraai.assistant.ui.screens.CodeModeScreen
 import com.zaraai.assistant.ui.screens.HomeScreen
 import com.zaraai.assistant.ui.screens.SettingsScreen
 import com.zaraai.assistant.ui.viewmodel.MainViewModel
+import com.zaraai.assistant.ui.viewmodel.ZaraHudViewModel
 
 object Routes {
     const val HOME = "home"
@@ -27,6 +29,7 @@ object Routes {
 @Composable
 fun ZaraNavGraph(viewModel: MainViewModel) {
     val navController = rememberNavController()
+    val hudViewModel: ZaraHudViewModel = viewModel()
     val pendingCode by viewModel.pendingCodePrompt.collectAsState()
 
     LaunchedEffect(pendingCode) {
@@ -57,6 +60,7 @@ fun ZaraNavGraph(viewModel: MainViewModel) {
         composable(Routes.HOME) {
             HomeScreen(
                 viewModel = viewModel,
+                hudViewModel = hudViewModel,
                 onOpenCode = { navController.navigate(Routes.CODE) },
                 onOpenHistory = { navController.navigate(Routes.HISTORY) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) }
@@ -74,6 +78,7 @@ fun ZaraNavGraph(viewModel: MainViewModel) {
                 onBack = { navController.popBackStack() },
                 onOpenThread = { threadId ->
                     viewModel.loadThread(threadId)
+                    hudViewModel.loadThread(threadId)
                     navController.popBackStack()
                 }
             )
@@ -81,6 +86,7 @@ fun ZaraNavGraph(viewModel: MainViewModel) {
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 viewModel = viewModel,
+                hudViewModel = hudViewModel,
                 onBack = { navController.popBackStack() }
             )
         }
