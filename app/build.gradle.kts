@@ -1,3 +1,5 @@
+import com.android.build.gradle.internal.api.BaseVariantOutputImpl
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -21,9 +23,37 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val keystoreFilePath = System.getenv("KEYSTORE_FILE")
+            val keystoreFile = if (!keystoreFilePath.isNullOrBlank()) {
+                val candidate = file(keystoreFilePath)
+                if (candidate.exists()) candidate else rootProject.file(keystoreFilePath)
+            } else {
+                file("release-key.jks")
+            }
+
+            val envStorePassword = System.getenv("KEYSTORE_PASSWORD")
+            val envKeyAlias = System.getenv("KEY_ALIAS")
+            val envKeyPassword = System.getenv("KEY_PASSWORD")
+
+            if (keystoreFile.exists() &&
+                !envStorePassword.isNullOrBlank() &&
+                !envKeyAlias.isNullOrBlank() &&
+                !envKeyPassword.isNullOrBlank()
+            ) {
+                storeFile = keystoreFile
+                storePassword = envStorePassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -32,6 +62,14 @@ android {
         debug {
             isMinifyEnabled = false
         }
+    }
+
+    applicationVariants.all {
+        outputs
+            .map { it as BaseVariantOutputImpl }
+            .forEach { output ->
+                output.outputFileName = "ZaraAI.apk"
+            }
     }
 
     compileOptions {
