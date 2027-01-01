@@ -85,18 +85,22 @@ jobs:
           mkdir -p "$(dirname "$KEYSTORE_PATH")"
 
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "Using permanent release keystore from KEYSTORE_BASE64 secret."
+            echo "Using release keystore from KEYSTORE_BASE64 secret."
             if [ -z "$SECRET_KEYSTORE_PASSWORD" ] || [ -z "$SECRET_KEY_ALIAS" ] || [ -z "$SECRET_KEY_PASSWORD" ]; then
               echo "Error: KEYSTORE_BASE64 is set, but KEYSTORE_PASSWORD, KEY_ALIAS, or KEY_PASSWORD secret is missing."
               exit 1
             fi
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+            if [ ! -s "$KEYSTORE_PATH" ]; then
+              echo "Error: Decoded keystore file is empty."
+              exit 1
+            fi
             echo "KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
             echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
           else
-            echo "KEYSTORE_BASE64 secret not set. Generating temporary release keystore with keytool..."
+            echo "KEYSTORE_BASE64 secret not set. Generating fallback release keystore with keytool."
             FALLBACK_STORE_PASS="${SECRET_KEYSTORE_PASSWORD:-ZaraAIReleasePass123!}"
             FALLBACK_KEY_ALIAS="${SECRET_KEY_ALIAS:-zaraai-release}"
             FALLBACK_KEY_PASS="${SECRET_KEY_PASSWORD:-$FALLBACK_STORE_PASS}"
@@ -120,47 +124,46 @@ jobs:
           fi
 
       - name: Build Signed Release APK
-        run: ./gradlew assembleRelease --stacktrace
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Prepare and Verify ZaraAI.apk
+      - name: Package and Verify ZaraAI.apk
         shell: bash
         run: |
           set -euo pipefail
           RELEASE_DIR="app/build/outputs/apk/release"
-          APK_SOURCE=""
-
-          if [ -f "$RELEASE_DIR/ZaraAI.apk" ]; then
-            APK_SOURCE="$RELEASE_DIR/ZaraAI.apk"
-          else
-            APK_SOURCE="$(find "$RELEASE_DIR" -maxdepth 1 -type f -name '*.apk' | head -n 1 || true)"
+          if [ ! -d "$RELEASE_DIR" ]; then
+            echo "Error: Release output directory not found: $RELEASE_DIR"
+            exit 1
           fi
 
+          APK_SOURCE="$(find "$RELEASE_DIR" -maxdepth 1 -type f -name '*.apk' ! -name '*unsigned*' ! -name '*debug*' | head -n 1 || true)"
           if [ -z "$APK_SOURCE" ] || [ ! -f "$APK_SOURCE" ]; then
-            echo "Release APK not found in $RELEASE_DIR"
+            echo "Error: Signed release APK not found in $RELEASE_DIR"
             ls -la "$RELEASE_DIR" || true
             exit 1
           fi
 
-          rm -rf dist
-          mkdir -p dist
-          cp "$APK_SOURCE" dist/ZaraAI.apk
+          OUTPUT_APK="$GITHUB_WORKSPACE/ZaraAI.apk"
+          cp -f "$APK_SOURCE" "$OUTPUT_APK"
+          ls -lh "$OUTPUT_APK"
 
-          APKSIGNER="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          APKSIGNER="${ANDROID_HOME}/build-tools/34.0.0/apksigner"
           if [ -x "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs dist/ZaraAI.apk
-          else
-            echo "Warning: apksigner not found at $APKSIGNER, skipping signature verification."
+            "$APKSIGNER" verify --verbose "$OUTPUT_APK"
           fi
 
-          ls -lh dist/
-
-      - name: Upload Signed Release APK Artifact
+      - name: Upload ZaraAI.apk Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ZaraAI
-          path: dist/ZaraAI.apk
+          path: ZaraAI.apk
           if-no-files-found: error
+          retention-days: 30
 
-      - name: Clean Up Keystore
+      - name: Clean up Keystore
         if: always()
+        shell: bash
         run: rm -f "$GITHUB_WORKSPACE/app/release-key.jks"
