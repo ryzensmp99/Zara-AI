@@ -1,5 +1,7 @@
 package com.zaraai.assistant.domain.model
 
+import java.util.Locale
+
 enum class PersonalityMode(
     val label: String,
     val description: String,
@@ -34,6 +36,20 @@ enum class GeminiModelOption(
     val isLiveModel: Boolean,
     val description: String
 ) {
+    FLASH_2_5(
+        modelId = "gemini-2.5-flash",
+        displayName = "Gemini 2.5 Flash",
+        badgeLabel = "2.5 Flash",
+        isLiveModel = false,
+        description = "Latest fast model with strong reasoning"
+    ),
+    PRO_2_5(
+        modelId = "gemini-2.5-pro",
+        displayName = "Gemini 2.5 Pro",
+        badgeLabel = "2.5 Pro",
+        isLiveModel = false,
+        description = "Highest capability for complex reasoning and code"
+    ),
     FLASH_2_0(
         modelId = "gemini-2.0-flash",
         displayName = "Gemini 2.0 Flash",
@@ -41,12 +57,26 @@ enum class GeminiModelOption(
         isLiveModel = false,
         description = "Fast multimodal responses with low latency"
     ),
+    FLASH_2_0_LITE(
+        modelId = "gemini-2.0-flash-lite",
+        displayName = "Gemini 2.0 Flash-Lite",
+        badgeLabel = "2.0 Flash-Lite",
+        isLiveModel = false,
+        description = "Lightweight, ultra-fast, cost-efficient replies"
+    ),
     FLASH_1_5(
         modelId = "gemini-1.5-flash",
         displayName = "Gemini 1.5 Flash",
         badgeLabel = "1.5 Flash",
         isLiveModel = false,
         description = "Reliable everyday reasoning and summaries"
+    ),
+    PRO_1_5(
+        modelId = "gemini-1.5-pro",
+        displayName = "Gemini 1.5 Pro",
+        badgeLabel = "1.5 Pro",
+        isLiveModel = false,
+        description = "Deep analysis and longer context handling"
     ),
     FLASH_2_0_LIVE(
         modelId = "gemini-2.0-flash-exp",
@@ -57,10 +87,83 @@ enum class GeminiModelOption(
     );
 
     companion object {
-        fun fromId(id: String?): GeminiModelOption =
-            entries.firstOrNull { it.modelId == id } ?: FLASH_2_0
+        const val DEFAULT_MODEL_ID = "gemini-2.5-flash"
+
+        val PRESET_CHAT_MODELS: List<GeminiModelOption> = listOf(
+            FLASH_2_5,
+            PRO_2_5,
+            FLASH_2_0,
+            FLASH_2_0_LITE,
+            FLASH_1_5,
+            PRO_1_5
+        )
+
+        val DEFAULT_FALLBACK_PRIORITY: List<String> = listOf(
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-2.0-flash-lite",
+            "gemini-1.5-flash"
+        )
+
+        fun normalizeId(id: String?): String {
+            return id?.trim()?.removePrefix("models/")?.trim().orEmpty()
+        }
+
+        fun fromId(id: String?): GeminiModelOption {
+            val clean = normalizeId(id)
+            return entries.firstOrNull { it.modelId.equals(clean, ignoreCase = true) } ?: FLASH_2_5
+        }
+
+        fun findExactById(id: String?): GeminiModelOption? {
+            val clean = normalizeId(id)
+            if (clean.isEmpty()) return null
+            return entries.firstOrNull { it.modelId.equals(clean, ignoreCase = true) }
+        }
+
+        fun shortBadgeForId(id: String, displayName: String? = null): String {
+            val clean = normalizeId(id)
+            if (clean.isEmpty()) return FLASH_2_5.badgeLabel
+            findExactById(clean)?.let { return it.badgeLabel }
+
+            val fromDisplay = displayName?.trim()?.takeIf { it.isNotEmpty() }
+                ?.removePrefix("Gemini ")
+                ?.removePrefix("gemini ")
+            if (!fromDisplay.isNullOrBlank() && fromDisplay.length <= 22) {
+                return fromDisplay
+            }
+
+            val compact = clean
+                .removePrefix("gemini-")
+                .split("-")
+                .joinToString(" ") { token ->
+                    if (token.all { it.isDigit() || it == '.' }) {
+                        token
+                    } else {
+                        token.replaceFirstChar { ch ->
+                            if (ch.isLowerCase()) ch.titlecase(Locale.ROOT) else ch.toString()
+                        }
+                    }
+                }
+            return if (compact.length > 22) compact.take(20) + "…" else compact
+        }
     }
 }
+
+data class AvailableGeminiModel(
+    val modelId: String,
+    val displayName: String,
+    val description: String = "",
+    val inputTokenLimit: Int = 0,
+    val outputTokenLimit: Int = 0
+)
+
+data class GeminiGenerationResult(
+    val text: String,
+    val modelUsed: String,
+    val requestedModel: String,
+    val fallbackOccurred: Boolean,
+    val fallbackNote: String? = null
+)
 
 enum class LanguageOption(
     val label: String,
@@ -120,7 +223,9 @@ enum class CodeLanguage(
 }
 
 data class UserPreferences(
-    val model: GeminiModelOption = GeminiModelOption.FLASH_2_0,
+    val selectedModelId: String = GeminiModelOption.DEFAULT_MODEL_ID,
+    val selectedModelName: String = GeminiModelOption.FLASH_2_5.displayName,
+    val autoFallbackEnabled: Boolean = true,
     val personality: PersonalityMode = PersonalityMode.FRIENDLY,
     val language: LanguageOption = LanguageOption.ENGLISH,
     val voiceEngine: VoiceEngineMode = VoiceEngineMode.LOCAL_TTS,
@@ -131,25 +236,32 @@ data class UserPreferences(
     val screenReadAutoSummary: Boolean = true,
     val userName: String = "",
     val customWakeInstructions: String = ""
-)
+) {
+    val model: GeminiModelOption
+        get() = GeminiModelOption.fromId(selectedModelId)
+}
 
 sealed class ConnectionTestState {
     data object Idle : ConnectionTestState()
     data object Testing : ConnectionTestState()
-    data class Success(val message: String) : ConnectionTestState()
-    data class Failure(val message: String) : ConnectionTestState()
+    data class Success(
+        val message: String,
+        val modelUsed: String,
+        val fallbackUsed: Boolean = false
+    ) : ConnectionTestState()
+    data class Error(val message: String) : ConnectionTestState()
 }
 
-data class PermissionItemStatus(
-    val title: String,
-    val description: String,
-    val granted: Boolean,
-    val required: Boolean = true
-)
+sealed class FetchModelsState {
+    data object Idle : FetchModelsState()
+    data object Loading : FetchModelsState()
+    data class Success(val count: Int, val message: String) : FetchModelsState()
+    data class Error(val message: String) : FetchModelsState()
+}
 
 sealed class AutomationOutcome {
     data object NotHandled : AutomationOutcome()
-    data class Completed(val speechReply: String) : AutomationOutcome()
-    data class ReadScreenResult(val screenText: String) : AutomationOutcome()
-    data class OpenCodeMode(val initialPrompt: String, val language: CodeLanguage) : AutomationOutcome()
+    data class Completed(val message: String) : AutomationOutcome()
+    data class ScreenRead(val screenText: String) : AutomationOutcome()
+    data class CodeModeRequested(val language: CodeLanguage, val prompt: String) : AutomationOutcome()
 }
