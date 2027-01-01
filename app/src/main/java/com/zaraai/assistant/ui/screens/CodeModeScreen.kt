@@ -51,6 +51,7 @@ import com.zaraai.assistant.ui.components.GlassCard
 import com.zaraai.assistant.ui.theme.GlassBorder
 import com.zaraai.assistant.ui.theme.GlassSurface
 import com.zaraai.assistant.ui.theme.ObsidianBg
+import com.zaraai.assistant.ui.theme.StatusOffline
 import com.zaraai.assistant.ui.theme.StatusOnline
 import com.zaraai.assistant.ui.theme.TextMuted
 import com.zaraai.assistant.ui.theme.TextPrimary
@@ -77,6 +78,7 @@ fun CodeModeScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
         ) {
             Row(
                 modifier = Modifier
@@ -108,198 +110,189 @@ fun CodeModeScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CodeLanguage.entries.forEach { lang ->
-                    val selected = lang == selectedLanguage
+                CodeLanguage.entries.forEach { language ->
+                    val isSelected = language == selectedLanguage
                     Surface(
-                        modifier = Modifier.clickable { viewModel.selectCodeLanguage(lang) },
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) ZaraCyan.copy(alpha = 0.18f) else GlassSurface,
-                        border = BorderStroke(1.dp, if (selected) ZaraCyan else GlassBorder)
+                        modifier = Modifier.clickable { viewModel.updateCodeLanguage(language) },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) ZaraCyan.copy(alpha = 0.2f) else GlassSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) ZaraCyan else GlassBorder
+                        )
                     ) {
                         Text(
-                            text = lang.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (selected) ZaraCyan else TextSecondary,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            text = language.label,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isSelected) ZaraCyan else TextPrimary,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            OutlinedTextField(
-                value = prompt,
-                onValueChange = { viewModel.updateCodePrompt(it) },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Describe what to build") },
-                placeholder = { Text("e.g., Responsive dark glass portfolio page") },
-                minLines = 2,
-                maxLines = 4,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ZaraCyan,
-                    unfocusedBorderColor = GlassBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    cursorColor = ZaraCyan,
-                    focusedContainerColor = GlassSurface,
-                    unfocusedContainerColor = GlassSurface,
-                    focusedLabelColor = ZaraCyan,
-                    unfocusedLabelColor = TextSecondary,
-                    focusedPlaceholderColor = TextMuted,
-                    unfocusedPlaceholderColor = TextMuted
-                )
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Button(
-                onClick = { viewModel.generateCode() },
-                enabled = !isGenerating,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = ZaraCyan, contentColor = ObsidianBg),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                if (isGenerating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = ObsidianBg
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = prompt,
+                    onValueChange = { viewModel.updateCodePrompt(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Describe what to build", color = TextSecondary) },
+                    placeholder = { Text("Example: responsive login page with glass card", color = TextMuted) },
+                    minLines = 3,
+                    maxLines = 5,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ZaraCyan,
+                        unfocusedBorderColor = GlassBorder,
+                        focusedContainerColor = GlassSurface,
+                        unfocusedContainerColor = GlassSurface,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generating...")
-                } else {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generate ${selectedLanguage.label} Code", fontWeight = FontWeight.SemiBold)
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Button(
+                    onClick = { viewModel.generateCode() },
+                    enabled = !isGenerating && prompt.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ZaraCyan,
+                        contentColor = ObsidianBg
+                    )
+                ) {
+                    if (isGenerating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = ObsidianBg,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Generating...")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Generate ${selectedLanguage.label} Code", fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 
             if (!statusMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+                val isError = statusMessage!!.startsWith("Error", ignoreCase = true) ||
+                    statusMessage!!.startsWith("Failed", ignoreCase = true)
                 Text(
-                    text = statusMessage.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StatusOnline
+                    text = statusMessage!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (isError) StatusOffline else StatusOnline,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (generatedCode.isNotBlank()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedLanguage.label} Output",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ZaraCyan
+                        )
+                        Row {
+                            IconButton(onClick = {
+                                val copied = PhoneAutomationManager.copyToClipboard(
+                                    context,
+                                    "Zara Code",
+                                    generatedCode
+                                )
+                                viewModel.setCodeStatus(
+                                    if (copied) "Copied code to clipboard." else "Failed to copy code."
+                                )
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(onClick = {
+                                val result = PhoneAutomationManager.saveCodeToDownloads(
+                                    context,
+                                    selectedLanguage,
+                                    generatedCode
+                                )
+                                result.onSuccess { path ->
+                                    viewModel.setCodeStatus("Saved to $path")
+                                }.onFailure { err ->
+                                    viewModel.setCodeStatus("Failed to save: ${err.localizedMessage}")
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Save,
+                                    contentDescription = "Save",
+                                    tint = TextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(onClick = {
+                                val result = PhoneAutomationManager.openInAcode(
+                                    context,
+                                    selectedLanguage,
+                                    generatedCode
+                                )
+                                result.onSuccess { msg ->
+                                    viewModel.setCodeStatus(msg)
+                                }.onFailure { err ->
+                                    viewModel.setCodeStatus("Failed to open editor: ${err.localizedMessage}")
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInNew,
+                                    contentDescription = "Open in Acode",
+                                    tint = ZaraCyan,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
 
-            GlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    Text(
-                        text = generatedCode.ifBlank { "// Generated ${selectedLanguage.label} code will appear here" },
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        color = if (generatedCode.isBlank()) TextMuted else TextPrimary
-                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = ObsidianBg,
+                        border = BorderStroke(1.dp, GlassBorder)
+                    ) {
+                        Text(
+                            text = generatedCode,
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = TextPrimary
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(enabled = generatedCode.isNotBlank()) {
-                            PhoneAutomationManager.copyToClipboard(context, "Zara Code", generatedCode)
-                            viewModel.setCodeStatusMessage("Copied to clipboard.")
-                        },
-                    shape = RoundedCornerShape(12.dp),
-                    color = GlassSurface,
-                    border = BorderStroke(1.dp, GlassBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, null, tint = ZaraCyan, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Copy", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(enabled = generatedCode.isNotBlank()) {
-                            val result = PhoneAutomationManager.saveCodeToDownloads(
-                                context,
-                                selectedLanguage,
-                                generatedCode
-                            )
-                            viewModel.setCodeStatusMessage(
-                                result.fold(
-                                    onSuccess = { "Saved to Downloads/ZaraAI." },
-                                    onFailure = { it.localizedMessage ?: "Save failed." }
-                                )
-                            )
-                        },
-                    shape = RoundedCornerShape(12.dp),
-                    color = GlassSurface,
-                    border = BorderStroke(1.dp, GlassBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Save, null, tint = ZaraCyan, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Save", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(enabled = generatedCode.isNotBlank()) {
-                            val result = PhoneAutomationManager.openInAcode(
-                                context,
-                                selectedLanguage,
-                                generatedCode
-                            )
-                            viewModel.setCodeStatusMessage(
-                                result.fold(
-                                    onSuccess = { it },
-                                    onFailure = { it.localizedMessage ?: "Could not open Acode." }
-                                )
-                            )
-                        },
-                    shape = RoundedCornerShape(12.dp),
-                    color = GlassSurface,
-                    border = BorderStroke(1.dp, GlassBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.OpenInNew, null, tint = ZaraCyan, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Acode", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
