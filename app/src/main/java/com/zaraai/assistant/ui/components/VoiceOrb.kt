@@ -40,9 +40,6 @@ import com.zaraai.assistant.ui.theme.ZaraCyan
 import com.zaraai.assistant.ui.theme.ZaraCyanSoft
 import com.zaraai.assistant.ui.theme.ZaraViolet
 import com.zaraai.assistant.ui.theme.ZaraVioletSoft
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 fun VoiceOrb(
@@ -51,7 +48,7 @@ fun VoiceOrb(
     isMuted: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 250.dp
+    size: Dp = 200.dp
 ) {
     val transition = rememberInfiniteTransition(label = "orb_animation")
 
@@ -136,130 +133,89 @@ fun VoiceOrb(
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(size)) {
-            val cx = this.size.width / 2f
-            val cy = this.size.height / 2f
-            val center = Offset(cx, cy)
-            val baseRadius = this.size.minDimension * 0.25f
-            val activeBoost = if (voiceState == VoiceState.LISTENING || voiceState == VoiceState.SPEAKING) {
-                smoothLevel * 18f
-            } else {
-                0f
-            }
+            val minDim = this.size.minDimension
+            val center = Offset(this.size.width / 2f, this.size.height / 2f)
+            val baseRadius = minDim * 0.28f
+            val dynamicScale = breathe + smoothLevel * 0.16f
+            val coreRadius = baseRadius * dynamicScale
 
-            // Expanding ripple rings when active
-            val rippleActive = voiceState == VoiceState.LISTENING ||
-                voiceState == VoiceState.SPEAKING ||
-                voiceState == VoiceState.THINKING
-            val ringCount = if (rippleActive) 3 else 1
-            for (i in 0 until ringCount) {
-                val progress = (ripplePhase + i / ringCount.toFloat()) % 1f
-                val ringRadius = baseRadius * (1.1f + progress * (if (rippleActive) 0.9f else 0.45f)) + activeBoost * progress
-                val ringAlpha = ((1f - progress) * if (rippleActive) 0.42f else 0.16f).coerceIn(0f, 1f)
+            if (voiceState == VoiceState.LISTENING || voiceState == VoiceState.SPEAKING) {
+                val rippleRadius = coreRadius + (minDim * 0.20f * ripplePhase)
                 drawCircle(
-                    color = if (i % 2 == 0) primaryColor.copy(alpha = ringAlpha) else secondaryColor.copy(alpha = ringAlpha),
-                    radius = ringRadius,
+                    color = primaryColor.copy(alpha = (1f - ripplePhase) * 0.36f),
+                    radius = rippleRadius,
                     center = center,
-                    style = Stroke(width = 2.dp.toPx())
+                    style = Stroke(width = 2.5f)
                 )
             }
 
-            // Outer ambient nebula halo
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         primaryColor.copy(alpha = 0.28f),
-                        secondaryColor.copy(alpha = 0.14f),
+                        secondaryColor.copy(alpha = 0.12f),
                         Color.Transparent
                     ),
                     center = center,
-                    radius = baseRadius * 2.1f * breathe
+                    radius = coreRadius * 1.9f
                 ),
-                radius = baseRadius * 2.1f * breathe,
+                radius = coreRadius * 1.9f,
                 center = center
             )
 
-            // Waveform radial ticks
-            val barCount = 32
-            val waveBaseRadius = baseRadius * 1.32f
-            for (i in 0 until barCount) {
-                val angleDeg = (360f / barCount) * i + rotation * 0.4f
-                val angleRad = angleDeg * (PI / 180.0)
-                val wave = if (rippleActive) {
-                    (0.35f + 0.65f * kotlin.math.abs(sin(angleRad * 3.0 + rotation * 0.05).toFloat())) *
-                        (0.25f + smoothLevel * 0.75f)
-                } else {
-                    0.18f
-                }
-                val barLen = 6.dp.toPx() + wave * 15.dp.toPx()
-                val start = Offset(
-                    cx + (waveBaseRadius * cos(angleRad)).toFloat(),
-                    cy + (waveBaseRadius * sin(angleRad)).toFloat()
-                )
-                val end = Offset(
-                    cx + ((waveBaseRadius + barLen) * cos(angleRad)).toFloat(),
-                    cy + ((waveBaseRadius + barLen) * sin(angleRad)).toFloat()
-                )
-                drawLine(
-                    color = if (i % 2 == 0) primaryColor.copy(alpha = 0.75f) else secondaryColor.copy(alpha = 0.65f),
-                    start = start,
-                    end = end,
-                    strokeWidth = 2.2.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-
-            // Rotating orbital arcs
-            val arcRadius = baseRadius * 1.18f
+            val arcRadius = coreRadius * 1.24f
             drawArc(
-                brush = Brush.sweepGradient(
-                    colors = listOf(Color.Transparent, primaryColor, secondaryColor, Color.Transparent),
-                    center = center
-                ),
+                color = primaryColor.copy(alpha = 0.72f),
                 startAngle = rotation,
-                sweepAngle = 210f,
+                sweepAngle = 110f,
                 useCenter = false,
-                topLeft = Offset(cx - arcRadius, cy - arcRadius),
+                topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
                 size = Size(arcRadius * 2f, arcRadius * 2f),
-                style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 4f, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = secondaryColor.copy(alpha = 0.65f),
+                startAngle = -rotation * 1.2f + 180f,
+                sweepAngle = 95f,
+                useCenter = false,
+                topLeft = Offset(center.x - arcRadius * 1.12f, center.y - arcRadius * 1.12f),
+                size = Size(arcRadius * 2.24f, arcRadius * 2.24f),
+                style = Stroke(width = 3f, cap = StrokeCap.Round)
             )
 
-            // Core 3D-style glowing sphere
-            val coreRadius = baseRadius * breathe + activeBoost * 0.35f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.90f),
-                        primaryColor,
-                        secondaryColor,
-                        Color(0xFF0A1228)
+                        Color(0xFF1A2A4A),
+                        primaryColor.copy(alpha = 0.52f),
+                        secondaryColor.copy(alpha = 0.62f)
                     ),
-                    center = Offset(cx - coreRadius * 0.28f, cy - coreRadius * 0.28f),
-                    radius = coreRadius * 1.45f
+                    center = Offset(center.x - coreRadius * 0.25f, center.y - coreRadius * 0.25f),
+                    radius = coreRadius * 1.4f
                 ),
                 radius = coreRadius,
                 center = center
             )
 
-            // Inner rim shine
             drawCircle(
-                color = Color.White.copy(alpha = 0.25f),
+                color = Color.White.copy(alpha = 0.22f),
                 radius = coreRadius,
                 center = center,
-                style = Stroke(width = 1.4.dp.toPx())
+                style = Stroke(width = 1.5f)
             )
         }
 
         val icon = when {
             isMuted -> Icons.Rounded.MicOff
-            voiceState == VoiceState.THINKING -> Icons.Rounded.Psychology
             voiceState == VoiceState.SPEAKING -> Icons.Rounded.GraphicEq
+            voiceState == VoiceState.THINKING -> Icons.Rounded.Psychology
             else -> Icons.Rounded.Mic
         }
         Icon(
             imageVector = icon,
-            contentDescription = "Voice Orb",
+            contentDescription = "Voice Control",
             tint = TextPrimary,
-            modifier = Modifier.size(46.dp)
+            modifier = Modifier.size(size * 0.19f)
         )
     }
 }
