@@ -14,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,22 +26,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,22 +53,30 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.zaraai.assistant.domain.model.ChatMessageUi
 import com.zaraai.assistant.domain.model.VoiceState
 import com.zaraai.assistant.ui.components.FuturisticBackdrop
 import com.zaraai.assistant.ui.components.GlassCard
+import com.zaraai.assistant.ui.components.GlassPillButton
 import com.zaraai.assistant.ui.components.VoiceOrb
+import com.zaraai.assistant.ui.components.ZaraLogo
 import com.zaraai.assistant.ui.theme.GlassBorder
+import com.zaraai.assistant.ui.theme.GlassBorderViolet
 import com.zaraai.assistant.ui.theme.GlassSurface
 import com.zaraai.assistant.ui.theme.GlassSurfaceStrong
 import com.zaraai.assistant.ui.theme.ObsidianBg
@@ -87,23 +99,40 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val prefs by viewModel.preferences.collectAsState()
-    val isOnline by viewModel.isOnline.collectAsState()
+    val isServerConnected by viewModel.isServerConnected.collectAsState()
     val voiceState by viewModel.voiceState.collectAsState()
     val audioLevel by viewModel.audioLevel.collectAsState()
     val isMuted by viewModel.isMuted.collectAsState()
-    val hasApiKey by viewModel.hasApiKey.collectAsState()
-    val activeModelBadge by viewModel.activeModelBadge.collectAsState()
-    val activeModelId by viewModel.activeModelId.collectAsState()
-    val lastFallbackNote by viewModel.lastFallbackNote.collectAsState()
-    val currentTranscript by viewModel.currentTranscript.collectAsState()
-    val lastReply by viewModel.lastReply.collectAsState()
-    val textInput by viewModel.textInput.collectAsState()
+    val statusText by viewModel.statusText.collectAsState()
+    val partialTranscript by viewModel.partialTranscript.collectAsState()
+    val messages by viewModel.messages.collectAsState()
+
+    var inputText by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.toggleVoiceOrb()
+            viewModel.toggleVoiceInput()
+        }
+    }
+
+    val triggerVoiceInput: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            viewModel.toggleVoiceInput()
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.size - 1)
         }
     }
 
@@ -114,79 +143,67 @@ fun HomeScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 16.dp)
         ) {
-            // Top bar with active model badge
+            // Top bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    ZaraLogo(size = 40.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
                         Text(
-                            text = "ZARA AI",
+                            text = "Zara AI",
                             style = MaterialTheme.typography.titleLarge,
                             color = TextPrimary,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(
-                                    color = if (isOnline) StatusOnline else StatusOffline,
-                                    shape = CircleShape
-                                )
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    // Actually used model badge (updates dynamically on fallback or Test Connection)
-                    Surface(
-                        modifier = Modifier.clickable(onClick = onOpenSettings),
-                        shape = RoundedCornerShape(50),
-                        color = ZaraCyan.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, ZaraCyan.copy(alpha = 0.45f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = ZaraCyan,
-                                modifier = Modifier.size(13.dp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isServerConnected) StatusOnline else StatusWarning)
                             )
-                            Spacer(modifier = Modifier.width(5.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = activeModelBadge,
+                                text = if (isServerConnected) "Connected" else "Server Standby",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = ZaraCyan,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                color = if (isServerConnected) StatusOnline else StatusWarning,
+                                maxLines = 1
                             )
-                            if (prefs.autoFallbackEnabled) {
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = "Auto-Fallback enabled",
-                                    tint = StatusOnline,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                            }
                         }
                     }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { viewModel.startNewChat() }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "New Chat",
+                            tint = TextPrimary
+                        )
+                    }
+                    IconButton(onClick = onOpenCode) {
+                        Icon(
+                            imageVector = Icons.Rounded.Code,
+                            contentDescription = "Code Mode",
+                            tint = ZaraCyan
+                        )
+                    }
                     IconButton(onClick = onOpenHistory) {
                         Icon(
                             imageVector = Icons.Rounded.History,
-                            contentDescription = "Chat History",
+                            contentDescription = "History",
                             tint = TextPrimary
                         )
                     }
@@ -200,206 +217,257 @@ fun HomeScreen(
                 }
             }
 
-            // Subtle fallback notification chip when a model auto-switch occurred
-            AnimatedVisibility(
-                visible = lastFallbackNote != null,
-                enter = fadeIn(),
-                exit = fadeOut()
+            // Orb header
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                VoiceOrb(
+                    voiceState = voiceState,
+                    audioLevel = audioLevel,
+                    isMuted = isMuted,
+                    onClick = {
+                        if (voiceState == VoiceState.SPEAKING) {
+                            viewModel.stopSpeaking()
+                        } else {
+                            triggerVoiceInput()
+                        }
+                    },
+                    size = if (messages.isEmpty()) 210.dp else 118.dp
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = when (voiceState) {
+                            VoiceState.LISTENING -> ZaraCyan
+                            VoiceState.SPEAKING -> StatusOnline
+                            VoiceState.ERROR -> StatusOffline
+                            VoiceState.THINKING -> ZaraViolet
+                            VoiceState.IDLE -> TextSecondary
+                        }
+                    )
+                    if (voiceState == VoiceState.SPEAKING) {
+                        Surface(
+                            modifier = Modifier.clickable { viewModel.stopSpeaking() },
+                            shape = CircleShape,
+                            color = StatusOffline.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, StatusOffline.copy(alpha = 0.5f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Stop audio",
+                                    tint = StatusOffline,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Stop",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StatusOffline
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = partialTranscript.isNotBlank(),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Text(
+                        text = partialTranscript,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZaraCyan,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 4.dp, start = 16.dp, end = 16.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    color = StatusWarning.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.45f))
+                    shape = CircleShape,
+                    color = GlassSurface,
+                    border = BorderStroke(1.dp, GlassBorder)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.SwapHoriz,
+                            imageVector = Icons.Rounded.VolumeUp,
                             contentDescription = null,
-                            tint = StatusWarning,
-                            modifier = Modifier.size(16.dp)
+                            tint = ZaraCyan,
+                            modifier = Modifier.size(13.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = lastFallbackNote.orEmpty(),
+                            text = "${prefs.selectedVoice.label} (${prefs.selectedVoice.shortLabel})",
                             style = MaterialTheme.typography.labelSmall,
-                            color = StatusWarning,
-                            modifier = Modifier.weight(1f)
+                            color = TextSecondary
                         )
-                        IconButton(
-                            onClick = { viewModel.clearFallbackNote() },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Dismiss",
-                                tint = StatusWarning,
-                                modifier = Modifier.size(14.dp)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Conversation area
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+            ) {
+                if (messages.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Ready to talk",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Tap the glowing orb to speak or type a message below. Replies and natural neural voice stream directly from your Zara Server.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                GlassPillButton(
+                                    label = "Read Screen",
+                                    icon = Icons.Rounded.DocumentScanner,
+                                    onClick = { viewModel.sendMessage("Read screen") }
+                                )
+                                GlassPillButton(
+                                    label = "Code Mode",
+                                    icon = Icons.Rounded.Code,
+                                    onClick = onOpenCode,
+                                    tint = ZaraViolet
+                                )
+                                GlassPillButton(
+                                    label = "Say Hello",
+                                    icon = Icons.Rounded.Mic,
+                                    onClick = { viewModel.sendMessage("Hello Zara, kaise ho?") }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(messages, key = { it.id }) { message ->
+                            ChatBubble(
+                                message = message,
+                                onReplayAudio = { url -> viewModel.replayAudio(url) }
                             )
                         }
                     }
                 }
             }
 
-            // Missing API key prompt
-            if (!hasApiKey) {
-                Surface(
+            // Input bar
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = GlassSurfaceStrong,
+                border = BorderStroke(1.dp, GlassBorder)
+            ) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 8.dp)
-                        .clickable(onClick = onOpenSettings),
-                    shape = RoundedCornerShape(14.dp),
-                    color = StatusOffline.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, StatusOffline.copy(alpha = 0.45f))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "No Gemini API key set. Tap here to configure your key in Settings.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusOffline,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
-                }
-            }
-
-            // Main scrollable center area
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                VoiceOrb(
-                    voiceState = voiceState,
-                    audioLevel = audioLevel,
-                    isMuted = isMuted,
-                    size = 215.dp,
-                    onClick = {
-                        val granted = ContextCompat.checkSelfPermission(
-                            context,
-                            Manifest.permission.RECORD_AUDIO
-                        ) == PackageManager.PERMISSION_GRANTED
-                        if (granted) {
-                            viewModel.toggleVoiceOrb()
-                        } else {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = voiceState.statusLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (voiceState == VoiceState.ERROR) StatusOffline else ZaraCyan,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = "${prefs.personality.label} • ${prefs.language.label} • ${prefs.voiceEngine.label}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Response glass card
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    if (currentTranscript.isNotBlank()) {
-                        Text(
-                            text = "You: $currentTranscript",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ZaraCyan
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-                    Text(
-                        text = lastReply,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Model: $activeModelId",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Quick action chips
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                QuickChip(Icons.Rounded.Code, "Code Mode", onOpenCode)
-                QuickChip(Icons.Rounded.DocumentScanner, "Read Screen") { viewModel.triggerReadScreen() }
-                QuickChip(Icons.Rounded.Add, "New Chat") { viewModel.startNewThread() }
-                QuickChip(
-                    if (isMuted) Icons.Rounded.MicOff else Icons.Rounded.Stop,
-                    if (isMuted) "Unmute" else "Stop"
-                ) {
-                    if (voiceState == VoiceState.SPEAKING || voiceState == VoiceState.LISTENING) {
-                        viewModel.stopVoiceOrSpeech()
-                    } else {
-                        viewModel.toggleMute()
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Bottom input bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = textInput,
-                    onValueChange = { viewModel.updateTextInput(it) },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Ask Zara anything...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(50),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ZaraCyan,
-                        unfocusedBorderColor = GlassBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        cursorColor = ZaraCyan,
-                        focusedContainerColor = GlassSurface,
-                        unfocusedContainerColor = GlassSurface,
-                        focusedPlaceholderColor = TextMuted,
-                        unfocusedPlaceholderColor = TextMuted
-                    )
-                )
-                Surface(
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clickable { viewModel.sendTextMessage() },
-                    shape = CircleShape,
-                    color = if (textInput.isNotBlank()) ZaraCyan else GlassSurfaceStrong,
-                    border = BorderStroke(1.dp, if (textInput.isNotBlank()) ZaraCyan else GlassBorder)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    IconButton(onClick = triggerVoiceInput) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send",
-                            tint = if (textInput.isNotBlank()) ObsidianBg else TextSecondary,
-                            modifier = Modifier.size(20.dp)
+                            imageVector = if (voiceState == VoiceState.LISTENING) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                            contentDescription = "Voice input",
+                            tint = if (voiceState == VoiceState.LISTENING) ZaraCyan else TextSecondary
                         )
+                    }
+
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = {
+                            Text(
+                                text = "Ask Zara anything...",
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        maxLines = 4,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                            focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                            cursorColor = ZaraCyan
+                        )
+                    )
+
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    val canSend = inputText.isNotBlank() && voiceState != VoiceState.THINKING
+                    Surface(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = canSend) {
+                                val prompt = inputText.trim()
+                                inputText = ""
+                                viewModel.sendMessage(prompt)
+                            },
+                        shape = CircleShape,
+                        color = if (canSend) ZaraCyan else GlassSurface,
+                        border = BorderStroke(1.dp, if (canSend) ZaraCyan else GlassBorder)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Send",
+                                tint = if (canSend) ObsidianBg else TextMuted,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -408,20 +476,78 @@ fun HomeScreen(
 }
 
 @Composable
-private fun QuickChip(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(50),
-        color = GlassSurface,
-        border = BorderStroke(1.dp, ZaraViolet.copy(alpha = 0.35f))
+private fun ChatBubble(
+    message: ChatMessageUi,
+    onReplayAudio: (String) -> Unit
+) {
+    val isUser = message.role == "user"
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Surface(
+            modifier = Modifier.widthIn(max = 310.dp),
+            shape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = if (isUser) 18.dp else 4.dp,
+                bottomEnd = if (isUser) 4.dp else 18.dp
+            ),
+            color = if (isUser) ZaraViolet.copy(alpha = 0.24f) else GlassSurfaceStrong,
+            border = BorderStroke(
+                1.dp,
+                if (isUser) GlassBorderViolet else GlassBorder
+            )
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = ZaraCyan, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isUser) "You" else "Zara",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isUser) TextSecondary else ZaraCyan,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = message.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary
+                )
+                if (!isUser && !message.audioUrl.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onReplayAudio(message.audioUrl) },
+                        shape = CircleShape,
+                        color = ZaraCyan.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, ZaraCyan.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play voice",
+                                tint = ZaraCyan,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Play Voice",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ZaraCyan
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
