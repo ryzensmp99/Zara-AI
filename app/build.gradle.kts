@@ -14,8 +14,8 @@ android {
         applicationId = "com.zaraai.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -23,26 +23,25 @@ android {
         }
     }
 
+    val keystoreFilePath = System.getenv("KEYSTORE_FILE")
+    val resolvedKeystoreFile = if (!keystoreFilePath.isNullOrBlank()) {
+        val candidate = file(keystoreFilePath)
+        if (candidate.exists()) candidate else rootProject.file(keystoreFilePath)
+    } else {
+        file("release-key.jks")
+    }
+    val envStorePassword = System.getenv("KEYSTORE_PASSWORD")
+    val envKeyAlias = System.getenv("KEY_ALIAS")
+    val envKeyPassword = System.getenv("KEY_PASSWORD")
+    val hasReleaseSigning = resolvedKeystoreFile.exists() &&
+        !envStorePassword.isNullOrBlank() &&
+        !envKeyAlias.isNullOrBlank() &&
+        !envKeyPassword.isNullOrBlank()
+
     signingConfigs {
         create("release") {
-            val keystoreFilePath = System.getenv("KEYSTORE_FILE")
-            val keystoreFile = if (!keystoreFilePath.isNullOrBlank()) {
-                val candidate = file(keystoreFilePath)
-                if (candidate.exists()) candidate else rootProject.file(keystoreFilePath)
-            } else {
-                file("release-key.jks")
-            }
-
-            val envStorePassword = System.getenv("KEYSTORE_PASSWORD")
-            val envKeyAlias = System.getenv("KEY_ALIAS")
-            val envKeyPassword = System.getenv("KEY_PASSWORD")
-
-            if (keystoreFile.exists() &&
-                !envStorePassword.isNullOrBlank() &&
-                !envKeyAlias.isNullOrBlank() &&
-                !envKeyPassword.isNullOrBlank()
-            ) {
-                storeFile = keystoreFile
+            if (hasReleaseSigning) {
+                storeFile = resolvedKeystoreFile
                 storePassword = envStorePassword
                 keyAlias = envKeyAlias
                 keyPassword = envKeyPassword
@@ -53,7 +52,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -65,11 +66,14 @@ android {
     }
 
     applicationVariants.all {
-        outputs
-            .map { it as BaseVariantOutputImpl }
-            .forEach { output ->
-                output.outputFileName = "ZaraAI.apk"
-            }
+        val variantName = buildType.name
+        if (variantName == "release") {
+            outputs
+                .map { it as BaseVariantOutputImpl }
+                .forEach { output ->
+                    output.outputFileName = "ZaraAI.apk"
+                }
+        }
     }
 
     compileOptions {
