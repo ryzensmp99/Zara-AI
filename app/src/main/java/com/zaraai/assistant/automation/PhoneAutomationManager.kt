@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.zaraai.assistant.domain.model.AutomationOutcome
 import com.zaraai.assistant.domain.model.CodeLanguage
@@ -36,7 +35,6 @@ object PhoneAutomationManager {
         val input = rawInput.trim()
         val lower = input.lowercase(Locale.ROOT)
 
-        // Screen read commands
         if (lower.contains("read screen") || lower.contains("what is on my screen") ||
             lower.contains("what's on my screen") || lower.contains("screen padho") ||
             lower.contains("summarize screen")
@@ -44,19 +42,20 @@ object PhoneAutomationManager {
             return readScreen(context)
         }
 
-        // Global navigation actions
         if (lower == "go home" || lower == "home screen" || lower == "home jao") {
             val service = ZaraAccessibilityService.instance
                 ?: return AutomationOutcome.Completed("Enable Zara Accessibility Service in Settings to navigate Home.")
             service.performHome()
             return AutomationOutcome.Completed("Going to the Home screen.")
         }
+
         if (lower == "go back" || lower == "back" || lower == "peeche jao") {
             val service = ZaraAccessibilityService.instance
                 ?: return AutomationOutcome.Completed("Enable Zara Accessibility Service in Settings to go Back.")
             service.performBack()
             return AutomationOutcome.Completed("Navigating back.")
         }
+
         if (lower.contains("recent apps") || lower == "recents" || lower == "show recents") {
             val service = ZaraAccessibilityService.instance
                 ?: return AutomationOutcome.Completed("Enable Zara Accessibility Service in Settings to open Recents.")
@@ -64,13 +63,13 @@ object PhoneAutomationManager {
             return AutomationOutcome.Completed("Opening recent apps.")
         }
 
-        // Scroll commands
         if (lower.contains("scroll down") || lower.contains("neeche scroll")) {
             val service = ZaraAccessibilityService.instance
                 ?: return AutomationOutcome.Completed("Enable Zara Accessibility Service in Settings to scroll.")
             val ok = service.scrollScreen(forward = true)
             return AutomationOutcome.Completed(if (ok) "Scrolling down." else "Could not scroll this screen.")
         }
+
         if (lower.contains("scroll up") || lower.contains("upar scroll")) {
             val service = ZaraAccessibilityService.instance
                 ?: return AutomationOutcome.Completed("Enable Zara Accessibility Service in Settings to scroll.")
@@ -78,7 +77,6 @@ object PhoneAutomationManager {
             return AutomationOutcome.Completed(if (ok) "Scrolling up." else "Could not scroll up here.")
         }
 
-        // Tap/Click element commands
         val tapPrefixes = listOf("tap ", "click ", "press ")
         tapPrefixes.firstOrNull { lower.startsWith(it) }?.let { prefix ->
             val label = input.substring(prefix.length).trim()
@@ -92,45 +90,55 @@ object PhoneAutomationManager {
             }
         }
 
-        // Code Mode voice triggers
-        val codeTriggers = listOf("write code", "generate code", "code mode", "open code mode")
-        if (codeTriggers.any { lower.contains(it) }) {
-            val lang = when {
+        val codeTriggers = listOf("open code mode", "code mode", "write code for ", "generate code for ")
+        if (codeTriggers.any { lower.startsWith(it) || lower == it.trim() }) {
+            val detectedLang = when {
                 lower.contains("python") -> CodeLanguage.PYTHON
                 lower.contains("kotlin") -> CodeLanguage.KOTLIN
                 lower.contains("java") -> CodeLanguage.JAVA
                 else -> CodeLanguage.HTML
             }
-            return AutomationOutcome.CodeModeRequested(lang, input)
-        }
-
-        // YouTube search / play intents
-        val ytPrefixes = listOf("play ", "search youtube for ", "youtube search ")
-        ytPrefixes.firstOrNull { lower.startsWith(it) }?.let { prefix ->
-            val query = input.substring(prefix.length)
-                .replace("on youtube", "", ignoreCase = true)
+            val cleanedPrompt = input
+                .replace(Regex("^(open code mode|code mode|write code for|generate code for)\\s*", RegexOption.IGNORE_CASE), "")
                 .trim()
-            if (query.isNotEmpty() && (lower.contains("youtube") || prefix == "play ")) {
-                return searchYouTube(context, query)
-            }
+            return AutomationOutcome.CodeModeRequested(
+                prompt = cleanedPrompt,
+                language = detectedLang
+            )
         }
 
-        // Open app commands
-        val openPrefixes = listOf("open ", "launch ", "start ")
+        val ytSearchMatch = Regex(
+            "^(?:search youtube for|search on youtube for|youtube search)\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(input)
+        if (ytSearchMatch != null) {
+            val query = ytSearchMatch.groupValues[1].trim()
+            val opened = searchYouTube(context, query)
+            return AutomationOutcome.Completed(
+                if (opened) "Searching YouTube for $query." else "Could not open YouTube search."
+            )
+        }
+
+        val playYtMatch = Regex(
+            "^play\\s+(.+?)\\s+on\\s+youtube$",
+            RegexOption.IGNORE_CASE
+        ).find(input)
+        if (playYtMatch != null) {
+            val query = playYtMatch.groupValues[1].trim()
+            val opened = searchYouTube(context, query)
+            return AutomationOutcome.Completed(
+                if (opened) "Opening YouTube results for $query." else "Could not open YouTube."
+            )
+        }
+
+        val openPrefixes = listOf("open ", "launch ")
         openPrefixes.firstOrNull { lower.startsWith(it) }?.let { prefix ->
-            val target = input.substring(prefix.length).trim()
-            if (target.isNotEmpty()) {
-                if (target.equals("settings", ignoreCase = true)) {
-                    return try {
-                        context.startActivity(
-                            Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                        AutomationOutcome.Completed("Opening Android Settings.")
-                    } catch (_: Exception) {
-                        AutomationOutcome.Completed("Could not open Settings.")
-                    }
+            val appName = input.substring(prefix.length).trim()
+            if (appName.isNotEmpty() && !appName.equals("settings", ignoreCase = true)) {
+                val opened = openAppByName(context, appName)
+                if (opened) {
+                    return AutomationOutcome.Completed("Opening $appName.")
                 }
-                return launchAppByName(context, target)
             }
         }
 
@@ -140,126 +148,135 @@ object PhoneAutomationManager {
     fun readScreen(context: Context): AutomationOutcome {
         val service = ZaraAccessibilityService.instance
             ?: return AutomationOutcome.Completed(
-                "Please enable Zara Accessibility Service in Settings so I can read your screen."
+                "Enable Zara Accessibility Service in Settings so I can read your screen."
             )
-        val screenText = service.readScreenText().trim()
-        return if (screenText.isEmpty()) {
-            AutomationOutcome.Completed("I could not detect readable text on the current screen.")
-        } else {
-            AutomationOutcome.ScreenRead(screenText)
+        val content = service.readScreenText().trim()
+        if (content.isEmpty()) {
+            return AutomationOutcome.Completed("I could not detect readable text on the current screen.")
         }
+        return AutomationOutcome.ScreenRead(content)
     }
 
-    private fun searchYouTube(context: Context, query: String): AutomationOutcome {
+    fun searchYouTube(context: Context, query: String): Boolean {
         return try {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$encoded")).apply {
-                setPackage("com.google.android.youtube")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                setPackage("com.google.android.youtube")
             }
             if (intent.resolveActivity(context.packageManager) != null) {
                 context.startActivity(intent)
+                true
             } else {
-                val browserIntent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://www.youtube.com/results?search_query=$encoded")
-                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(browserIntent)
+                val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$encoded")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallback)
+                true
             }
-            AutomationOutcome.Completed("Searching YouTube for $query.")
         } catch (_: Exception) {
-            AutomationOutcome.Completed("Unable to open YouTube right now.")
+            false
         }
     }
 
-    private fun launchAppByName(context: Context, appName: String): AutomationOutcome {
+    fun openAppByName(context: Context, appName: String): Boolean {
+        val target = appName.trim().lowercase(Locale.ROOT)
         val pm = context.packageManager
-        val key = appName.lowercase(Locale.ROOT)
 
-        knownPackages.entries.firstOrNull { key.contains(it.key) }?.value?.forEach { pkg ->
+        knownPackages.entries.firstOrNull { target.contains(it.key) }?.value?.forEach { pkg ->
             val launchIntent = pm.getLaunchIntentForPackage(pkg)
             if (launchIntent != null) {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(launchIntent)
-                return AutomationOutcome.Completed("Opening $appName.")
+                return true
             }
         }
 
-        val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(mainIntent, PackageManager.ResolveInfoFlags.of(0))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(mainIntent, 0)
-        }
-
-        val match = apps.firstOrNull {
-            val label = it.loadLabel(pm).toString().lowercase(Locale.ROOT)
-            label == key || label.contains(key)
-        }
-
-        return if (match != null) {
-            val intent = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
-            if (intent != null) {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(intent)
-                AutomationOutcome.Completed("Opening ${match.loadLabel(pm)}.")
-            } else {
-                AutomationOutcome.Completed("Found $appName, but could not launch it.")
-            }
-        } else {
-            AutomationOutcome.Completed("I could not find an app named $appName on your phone.")
-        }
-    }
-
-    fun copyToClipboard(context: Context, label: String, text: String) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-    }
-
-    fun saveCodeToDownloads(context: Context, language: CodeLanguage, code: String): Result<Uri> {
         return try {
-            val fileName = "zara_${System.currentTimeMillis()}.${language.extension}"
+            val mainIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentActivities(mainIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(mainIntent, 0)
+            }
+            val match = apps.firstOrNull { info ->
+                val label = info.loadLabel(pm).toString().lowercase(Locale.ROOT)
+                label == target || label.contains(target)
+            }
+            if (match != null) {
+                val launchIntent = pm.getLaunchIntentForPackage(match.activityInfo.packageName)
+                if (launchIntent != null) {
+                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launchIntent)
+                    return true
+                }
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun copyToClipboard(context: Context, label: String, text: String): Boolean {
+        return try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun saveCodeToDownloads(
+        context: Context,
+        language: CodeLanguage,
+        code: String
+    ): Result<String> {
+        val fileName = "zara_${language.name.lowercase(Locale.ROOT)}_${System.currentTimeMillis()}.${language.extension}"
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val values = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, fileName)
                     put(MediaStore.Downloads.MIME_TYPE, language.mimeType)
                     put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ZaraAI")
                 }
-                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: return Result.failure(IllegalStateException("Failed to create download entry."))
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return Result.failure(IllegalStateException("Unable to create file in Downloads/ZaraAI."))
+                resolver.openOutputStream(uri)?.use { stream ->
                     stream.write(code.toByteArray(Charsets.UTF_8))
-                }
-                Result.success(uri)
+                } ?: return Result.failure(IllegalStateException("Unable to write file stream."))
+                Result.success("Downloads/ZaraAI/$fileName")
             } else {
                 @Suppress("DEPRECATION")
-                val dir = File(
+                val downloadsDir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                     "ZaraAI"
                 )
-                if (!dir.exists()) dir.mkdirs()
-                val file = File(dir, fileName)
-                FileOutputStream(file).use { it.write(code.toByteArray(Charsets.UTF_8)) }
-                val uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    file
-                )
-                Result.success(uri)
+                if (!downloadsDir.exists()) downloadsDir.mkdirs()
+                val outFile = File(downloadsDir, fileName)
+                FileOutputStream(outFile).use { stream ->
+                    stream.write(code.toByteArray(Charsets.UTF_8))
+                }
+                Result.success(outFile.absolutePath)
             }
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    fun openInAcode(context: Context, language: CodeLanguage, code: String): Result<String> {
+    fun openInAcode(
+        context: Context,
+        language: CodeLanguage,
+        code: String
+    ): Result<String> {
         return try {
-            val cacheDir = File(context.cacheDir, "generated_code").apply {
-                if (!exists()) mkdirs()
-            }
+            val cacheDir = File(context.cacheDir, "zara_code").apply { mkdirs() }
             val file = File(cacheDir, "zara_snippet.${language.extension}")
-            FileOutputStream(file).use { it.write(code.toByteArray(Charsets.UTF_8)) }
+            file.writeText(code, Charsets.UTF_8)
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -267,21 +284,31 @@ object PhoneAutomationManager {
             )
 
             val acodePackages = listOf("com.foxdebug.acodefree", "com.foxdebug.acode")
-            val installedPkg = acodePackages.firstOrNull { pkg ->
-                context.packageManager.getLaunchIntentForPackage(pkg) != null
+            val pm = context.packageManager
+            val installedAcode = acodePackages.firstOrNull { pkg ->
+                pm.getLaunchIntentForPackage(pkg) != null
             }
 
-            val intent = Intent(Intent.ACTION_VIEW).apply {
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, language.mimeType)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (installedPkg != null) setPackage(installedPkg)
+                if (installedAcode != null) setPackage(installedAcode)
             }
-            context.startActivity(intent)
-            Result.success(
-                if (installedPkg != null) "Opened in Acode." else "Opened with available code editor."
-            )
-        } catch (_: Exception) {
-            Result.failure(Exception("Acode or a compatible editor is not installed on this device."))
+            if (viewIntent.resolveActivity(pm) != null) {
+                context.startActivity(viewIntent)
+                return Result.success(
+                    if (installedAcode != null) "Opened in Acode." else "Opened code viewer."
+                )
+            }
+
+            val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "text/plain")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(fallbackIntent, "Open code with"))
+            Result.success("Opened chooser.")
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }
