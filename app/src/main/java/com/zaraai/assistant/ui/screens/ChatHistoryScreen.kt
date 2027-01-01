@@ -103,46 +103,47 @@ fun ChatHistoryScreen(
                 value = searchQuery,
                 onValueChange = { viewModel.updateSearchQuery(it) },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search conversations...") },
+                placeholder = { Text("Search conversations", color = TextMuted) },
                 leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = TextSecondary)
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = ZaraCyan
+                    )
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = ZaraCyan,
                     unfocusedBorderColor = GlassBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    cursorColor = ZaraCyan,
                     focusedContainerColor = GlassSurface,
                     unfocusedContainerColor = GlassSurface,
-                    focusedPlaceholderColor = TextMuted,
-                    unfocusedPlaceholderColor = TextMuted
+                    focusedTextColor = TextPrimary,
+                    unfocusedTextColor = TextPrimary
                 )
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             if (threads.isEmpty()) {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "No saved conversations yet. Start talking or typing on the Home screen.",
+                        text = if (searchQuery.isBlank()) "No saved conversations yet." else "No conversations match your search.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
                     items(threads, key = { it.id }) { thread ->
                         GlassCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onOpenThread(thread.id) },
-                            borderColor = ZaraViolet.copy(alpha = 0.35f)
+                            contentPadding = 14.dp
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -156,20 +157,21 @@ fun ChatHistoryScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.ChatBubbleOutline,
                                         contentDescription = null,
-                                        tint = ZaraCyan,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = ZaraViolet,
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = thread.title,
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleMedium,
                                             color = TextPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = "${thread.personality} • ${dateFormat.format(Date(thread.updatedAt))}",
+                                            text = "${thread.personality} - ${dateFormat.format(Date(thread.updatedAt))}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = TextMuted
                                         )
@@ -178,9 +180,8 @@ fun ChatHistoryScreen(
                                 IconButton(onClick = { viewModel.deleteThread(thread.id) }) {
                                     Icon(
                                         imageVector = Icons.Rounded.Delete,
-                                        contentDescription = "Delete",
-                                        tint = StatusOffline,
-                                        modifier = Modifier.size(18.dp)
+                                        contentDescription = "Delete thread",
+                                        tint = StatusOffline
                                     )
                                 }
                             }
@@ -195,21 +196,23 @@ fun ChatHistoryScreen(
         AlertDialog(
             onDismissRequest = { showClearAllDialog = false },
             containerColor = GlassSurfaceStrong,
-            title = { Text("Clear all history?", color = TextPrimary) },
-            text = { Text("This removes all saved chat threads from your device.", color = TextSecondary) },
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("Clear all history") },
+            text = { Text("This will permanently remove all saved conversations from this device.") },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.deleteAllThreads()
+                        viewModel.clearAllHistory()
                         showClearAllDialog = false
                     }
                 ) {
-                    Text("Clear All", color = StatusOffline)
+                    Text("Clear", color = StatusOffline)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearAllDialog = false }) {
-                    Text("Cancel", color = ZaraCyan)
+                    Text("Cancel", color = TextPrimary)
                 }
             }
         )
