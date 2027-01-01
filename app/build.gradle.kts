@@ -88,10 +88,7 @@ dependencies {
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
 
-    // Encrypted storage for Gemini API key
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
-
-    // HTTP & WebSocket client for Gemini REST and Gemini Live APIs
+    // HTTP client for self-hosted InstaBox AI Brain + Voice Server
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
