@@ -4,8 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.provider.Settings
+import android.text.TextUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,18 +31,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,8 +51,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -64,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,13 +66,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -85,21 +76,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zaraai.assistant.BuildConfig
 import com.zaraai.assistant.automation.ZaraAccessibilityService
+import com.zaraai.assistant.data.remote.ZaraServerClient
 import com.zaraai.assistant.domain.model.ConnectionTestState
-import com.zaraai.assistant.domain.model.FetchModelsState
-import com.zaraai.assistant.domain.model.GeminiModelOption
-import com.zaraai.assistant.domain.model.LanguageOption
 import com.zaraai.assistant.domain.model.PersonalityMode
-import com.zaraai.assistant.domain.model.VoiceEngineMode
+import com.zaraai.assistant.domain.model.ZaraVoiceOption
 import com.zaraai.assistant.ui.components.FuturisticBackdrop
 import com.zaraai.assistant.ui.components.GlassCard
+import com.zaraai.assistant.ui.components.ZaraLogo
 import com.zaraai.assistant.ui.theme.GlassBorder
 import com.zaraai.assistant.ui.theme.GlassSurface
-import com.zaraai.assistant.ui.theme.GlassSurfaceStrong
 import com.zaraai.assistant.ui.theme.ObsidianBg
 import com.zaraai.assistant.ui.theme.StatusOffline
 import com.zaraai.assistant.ui.theme.StatusOnline
-import com.zaraai.assistant.ui.theme.StatusWarning
 import com.zaraai.assistant.ui.theme.TextMuted
 import com.zaraai.assistant.ui.theme.TextPrimary
 import com.zaraai.assistant.ui.theme.TextSecondary
@@ -116,22 +104,28 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val prefs by viewModel.preferences.collectAsState()
-    val apiKeyInput by viewModel.apiKeyInput.collectAsState()
-    val hasApiKey by viewModel.hasApiKey.collectAsState()
-    val maskedApiKey by viewModel.maskedApiKey.collectAsState()
-    val fetchedModels by viewModel.fetchedModels.collectAsState()
-    val fetchModelsState by viewModel.fetchModelsState.collectAsState()
-    val connectionTestState by viewModel.connectionTestState.collectAsState()
+    val connectionState by viewModel.connectionTestState.collectAsState()
     val memoryNotes by viewModel.memoryNotes.collectAsState()
 
-    var keyVisible by remember { mutableStateOf(false) }
-    var modelFilterQuery by remember { mutableStateOf("") }
-    var memoryKeyInput by remember { mutableStateOf("") }
-    var memoryValueInput by remember { mutableStateOf("") }
+    var serverUrlInput by remember { mutableStateOf(prefs.serverUrl) }
+    var userNameInput by remember { mutableStateOf(prefs.userName) }
+    var urlSavedNotice by remember { mutableStateOf(false) }
+    var memoryKey by remember { mutableStateOf("") }
+    var memoryValue by remember { mutableStateOf("") }
 
-    var micGranted by remember { mutableStateOf(hasMicPermission(context)) }
-    var accessibilityGranted by remember { mutableStateOf(isAccessibilityServiceEnabled(context)) }
-    var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var micGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var accessibilityEnabled by remember { mutableStateOf(isZaraAccessibilityEnabled(context)) }
+
+    LaunchedEffect(prefs.serverUrl) {
+        if (serverUrlInput != prefs.serverUrl) {
+            serverUrlInput = prefs.serverUrl
+        }
+    }
 
     val micLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -142,24 +136,15 @@ fun SettingsScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                micGranted = hasMicPermission(context)
-                accessibilityGranted = isAccessibilityServiceEnabled(context)
-                overlayGranted = Settings.canDrawOverlays(context)
+                micGranted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                accessibilityEnabled = isZaraAccessibilityEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val filteredFetchedModels = remember(fetchedModels, modelFilterQuery) {
-        val q = modelFilterQuery.trim().lowercase()
-        if (q.isEmpty()) {
-            fetchedModels
-        } else {
-            fetchedModels.filter {
-                it.modelId.lowercase().contains(q) || it.displayName.lowercase().contains(q)
-            }
-        }
     }
 
     FuturisticBackdrop {
@@ -169,8 +154,8 @@ fun SettingsScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState())
         ) {
-            // Top bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -185,806 +170,611 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
-                Column {
-                    Text("Settings", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-                    Text(
-                        "Gemini models, voice engine, persona & permissions",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                }
+                Text(
+                    text = "Settings",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = TextPrimary
+                )
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // 1. Gemini API & Model
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    SectionHeader(Icons.Rounded.Key, "Gemini API & Model")
-                    Spacer(modifier = Modifier.height(10.dp))
+            // Self-hosted Server Configuration
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader(
+                    icon = Icons.Rounded.Dns,
+                    title = "Zara Server URL"
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Connects directly to your self-hosted InstaBox AI Brain + Voice Server. No trailing slash.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(12.dp))
 
-                    OutlinedTextField(
-                        value = apiKeyInput,
-                        onValueChange = { viewModel.updateApiKeyInput(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Gemini API Key") },
-                        placeholder = { Text("Paste your Google AI Studio key") },
-                        singleLine = true,
-                        visualTransformation = if (keyVisible) {
-                            VisualTransformation.None
-                        } else {
-                            PasswordVisualTransformation()
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { keyVisible = !keyVisible }) {
-                                Icon(
-                                    imageVector = if (keyVisible) {
-                                        Icons.Rounded.VisibilityOff
-                                    } else {
-                                        Icons.Rounded.Visibility
-                                    },
-                                    contentDescription = "Toggle visibility",
-                                    tint = TextSecondary
-                                )
-                            }
-                        },
-                        colors = zaraFieldColors(),
-                        shape = RoundedCornerShape(14.dp)
+                OutlinedTextField(
+                    value = serverUrlInput,
+                    onValueChange = {
+                        serverUrlInput = it
+                        urlSavedNotice = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Zara Server URL", color = TextSecondary) },
+                    placeholder = { Text(ZaraServerClient.DEFAULT_SERVER_URL, color = TextMuted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ZaraCyan,
+                        unfocusedBorderColor = GlassBorder,
+                        focusedContainerColor = GlassSurface,
+                        unfocusedContainerColor = GlassSurface,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary,
+                        cursorColor = ZaraCyan
                     )
+                )
 
-                    if (hasApiKey && maskedApiKey.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Stored securely: $maskedApiKey",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = StatusOnline
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val cleaned = viewModel.saveServerUrl(serverUrlInput)
+                            serverUrlInput = cleaned
+                            urlSavedNotice = true
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ZaraCyan,
+                            contentColor = ObsidianBg
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Button(
-                            onClick = { viewModel.saveApiKey() },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = ZaraCyan,
-                                contentColor = ObsidianBg
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Save Key", fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.clearApiKey() },
-                            enabled = hasApiKey || apiKeyInput.isNotBlank(),
-                            border = BorderStroke(1.dp, GlassBorder),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Clear", color = StatusOffline)
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Save,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save", fontWeight = FontWeight.SemiBold)
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = GlassBorder)
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Active model summary
-                    Text(
-                        text = "Select Gemini Model",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Active: ${prefs.selectedModelName} (${prefs.selectedModelId})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ZaraCyan
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // 2-column grid of the 6 preset Gemini models
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GeminiModelOption.PRESET_CHAT_MODELS.chunked(2).forEach { rowModels ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                rowModels.forEach { option ->
-                                    val isSelected = prefs.selectedModelId.equals(
-                                        option.modelId,
-                                        ignoreCase = true
-                                    )
-                                    ModelSelectCard(
-                                        displayName = option.displayName,
-                                        modelId = option.modelId,
-                                        selected = isSelected,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            viewModel.selectModel(option.modelId, option.displayName)
-                                        }
-                                    )
-                                }
-                                if (rowModels.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Dynamic Fetch Available Models button
                     OutlinedButton(
-                        onClick = { viewModel.fetchAvailableModels() },
-                        enabled = fetchModelsState !is FetchModelsState.Loading,
-                        modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(1.dp, ZaraCyan.copy(alpha = 0.7f)),
-                        shape = RoundedCornerShape(14.dp)
+                        onClick = {
+                            val cleaned = viewModel.saveServerUrl(serverUrlInput)
+                            serverUrlInput = cleaned
+                            urlSavedNotice = false
+                            viewModel.testServerConnection(cleaned)
+                        },
+                        enabled = connectionState !is ConnectionTestState.Testing,
+                        modifier = Modifier.weight(1.35f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, ZaraCyan.copy(alpha = 0.65f))
                     ) {
-                        if (fetchModelsState is FetchModelsState.Loading) {
+                        if (connectionState is ConnectionTestState.Testing) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = ZaraCyan
+                                color = ZaraCyan,
+                                strokeWidth = 2.dp
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Fetching Models...", color = ZaraCyan)
+                            Text("Testing...", color = ZaraCyan)
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = null,
                                 tint = ZaraCyan,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Fetch Available Models", color = ZaraCyan, fontWeight = FontWeight.Medium)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Test Connection", color = ZaraCyan)
                         }
                     }
+                }
 
-                    // Fetch models result status
-                    when (val state = fetchModelsState) {
-                        is FetchModelsState.Success -> {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            StatusBanner(
-                                message = state.message,
-                                color = StatusOnline,
-                                icon = Icons.Rounded.CheckCircle
-                            )
-                        }
-                        is FetchModelsState.Error -> {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            StatusBanner(
-                                message = state.message,
-                                color = StatusOffline,
-                                icon = Icons.Rounded.ErrorOutline
-                            )
-                        }
-                        else -> Unit
-                    }
-
-                    // Fetched dynamic models list
-                    if (fetchedModels.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (urlSavedNotice) {
                         Text(
-                            text = "Available for Your API Key (${fetchedModels.size})",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "Server URL saved.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusOnline
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
+                    }
+                    TextButton(
+                        onClick = {
+                            val reset = viewModel.saveServerUrl(ZaraServerClient.DEFAULT_SERVER_URL)
+                            serverUrlInput = reset
+                            urlSavedNotice = true
+                        }
+                    ) {
+                        Text("Reset Default", color = TextSecondary)
+                    }
+                }
+
+                when (val state = connectionState) {
+                    is ConnectionTestState.Idle -> {}
+                    is ConnectionTestState.Testing -> {
+                        Text(
+                            text = "Sending GET request to server...",
+                            style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
-                        if (fetchedModels.size > 8) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            OutlinedTextField(
-                                value = modelFilterQuery,
-                                onValueChange = { modelFilterQuery = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("Filter fetched models...") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        tint = TextSecondary
-                                    )
-                                },
-                                singleLine = true,
-                                colors = zaraFieldColors(),
-                                shape = RoundedCornerShape(12.dp)
-                            )
+                    }
+                    is ConnectionTestState.Connected -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = StatusOnline.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, StatusOnline.copy(alpha = 0.55f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = StatusOnline,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = StatusOnline,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Column(
+                    }
+                    is ConnectionTestState.Failed -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = StatusOffline.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, StatusOffline.copy(alpha = 0.55f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = StatusOffline,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = state.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StatusOffline
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Neural Voice Selector
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader(
+                    icon = Icons.Rounded.RecordVoiceOver,
+                    title = "Voice Selector"
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Choose the neural voice sent to your Zara Server on every message.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ZaraVoiceOption.entries.forEach { option ->
+                        val selected = option == prefs.selectedVoice
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 260.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .clickable { viewModel.updateVoice(option) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) ZaraCyan.copy(alpha = 0.15f) else GlassSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) ZaraCyan else GlassBorder
+                            )
                         ) {
-                            filteredFetchedModels.forEach { fetched ->
-                                val isSelected = prefs.selectedModelId.equals(
-                                    fetched.modelId,
-                                    ignoreCase = true
-                                )
-                                Surface(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            viewModel.selectModel(fetched.modelId, fetched.displayName)
-                                        },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isSelected) ZaraCyan.copy(alpha = 0.16f) else GlassSurface,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isSelected) ZaraCyan else GlassBorder
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = option.label,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (selected) ZaraCyan else TextPrimary,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                     )
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = fetched.displayName,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = if (isSelected) ZaraCyan else TextPrimary,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = fetched.modelId,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = TextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = "Selected",
-                                                tint = ZaraCyan,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = option.voiceId,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Selected",
+                                        tint = ZaraCyan,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                             }
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = GlassBorder)
-                    Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = GlassBorder)
+                Spacer(modifier = Modifier.height(10.dp))
 
-                    // 2. Auto-Fallback Toggle (Default: ON)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SwapHoriz,
-                                contentDescription = null,
-                                tint = ZaraCyan,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(
-                                    text = "Auto-Fallback (Switch model automatically on error)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = "Retries fetched models or default order (2.5 Flash → 2.0 Flash → 2.0 Flash-Lite → 1.5 Flash) on HTTP 404, 403, 400, or 429.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = prefs.autoFallbackEnabled,
-                            onCheckedChange = { viewModel.setAutoFallbackEnabled(it) },
-                            colors = zaraSwitchColors()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = ZaraCyan,
+                            modifier = Modifier.size(20.dp)
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-                    HorizontalDivider(color = GlassBorder)
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // 3. Test Connection (exact same v1beta generateContent endpoint as Home Screen)
-                    Text(
-                        text = "Endpoint: v1beta/models/${prefs.selectedModelId}:generateContent",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = { viewModel.testConnection() },
-                        enabled = connectionTestState !is ConnectionTestState.Testing,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ZaraViolet,
-                            contentColor = TextPrimary
-                        ),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        if (connectionTestState is ConnectionTestState.Testing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Auto-play voice replies",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = TextPrimary
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Testing Connection...")
-                        } else {
-                            Text("Test Connection", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    when (val state = connectionTestState) {
-                        is ConnectionTestState.Success -> {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            StatusBanner(
-                                message = state.message,
-                                color = if (state.fallbackUsed) StatusWarning else StatusOnline,
-                                icon = Icons.Rounded.CheckCircle
-                            )
-                        }
-                        is ConnectionTestState.Error -> {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            StatusBanner(
-                                message = state.message,
-                                color = StatusOffline,
-                                icon = Icons.Rounded.ErrorOutline
-                            )
-                        }
-                        else -> Unit
-                    }
-                }
-
-                // Voice Engine
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    SectionHeader(Icons.Rounded.VolumeUp, "Voice Engine")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        VoiceEngineMode.entries.forEach { mode ->
-                            SelectablePill(
-                                label = mode.label,
-                                selected = prefs.voiceEngine == mode,
-                                modifier = Modifier.weight(1f),
-                                onClick = { viewModel.updateVoiceEngine(mode) }
+                            Text(
+                                text = "Automatically stream audio returned by server",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("TTS Pitch: ${String.format("%.2f", prefs.ttsPitch)}", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
-                    Slider(
-                        value = prefs.ttsPitch,
-                        onValueChange = { viewModel.updateTtsPitch(it) },
-                        valueRange = 0.6f..1.5f,
-                        colors = zaraSliderColors()
-                    )
-                    Text("TTS Speed: ${String.format("%.2f", prefs.ttsSpeed)}", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
-                    Slider(
-                        value = prefs.ttsSpeed,
-                        onValueChange = { viewModel.updateTtsSpeed(it) },
-                        valueRange = 0.6f..1.6f,
-                        colors = zaraSliderColors()
-                    )
-                    ToggleRow(
-                        title = "Auto-speak replies",
+                    Switch(
                         checked = prefs.autoSpeakReplies,
-                        onCheckedChange = { viewModel.setAutoSpeakReplies(it) }
+                        onCheckedChange = { viewModel.updateAutoSpeak(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = ObsidianBg,
+                            checkedTrackColor = ZaraCyan,
+                            uncheckedBorderColor = GlassBorder
+                        )
                     )
                 }
+            }
 
-                // Persona & Language
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    SectionHeader(Icons.Rounded.Psychology, "Persona & Language")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        PersonalityMode.entries.forEach { mode ->
-                            SelectablePill(
-                                label = mode.label,
-                                selected = prefs.personality == mode,
-                                onClick = { viewModel.updatePersonality(mode) }
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Persona
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader(
+                    icon = Icons.Rounded.Psychology,
+                    title = "Assistant Persona"
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PersonalityMode.entries.forEach { mode ->
+                        val selected = mode == prefs.personality
+                        Surface(
+                            modifier = Modifier.clickable { viewModel.updatePersonality(mode) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) ZaraViolet.copy(alpha = 0.24f) else GlassSurface,
+                            border = BorderStroke(1.dp, if (selected) ZaraViolet else GlassBorder)
+                        ) {
+                            Text(
+                                text = mode.label,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) TextPrimary else TextSecondary
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    SectionHeader(Icons.Rounded.Language, "Language")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LanguageOption.entries.forEach { lang ->
-                            SelectablePill(
-                                label = lang.label,
-                                selected = prefs.language == lang,
-                                onClick = { viewModel.updateLanguage(lang) }
-                            )
-                        }
-                    }
                 }
 
-                // Automation & Permissions
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    SectionHeader(Icons.Rounded.Security, "Automation & Permissions")
-                    Spacer(modifier = Modifier.height(8.dp))
-                    ToggleRow(
-                        title = "Phone automation commands",
-                        checked = prefs.automationEnabled,
-                        onCheckedChange = { viewModel.setAutomationEnabled(it) }
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = userNameInput,
+                    onValueChange = {
+                        userNameInput = it
+                        viewModel.updateUserName(it)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Your name (optional)", color = TextSecondary) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ZaraCyan,
+                        unfocusedBorderColor = GlassBorder,
+                        focusedContainerColor = GlassSurface,
+                        unfocusedContainerColor = GlassSurface,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
                     )
-                    ToggleRow(
-                        title = "Auto-summarize read screen",
-                        checked = prefs.screenReadAutoSummary,
-                        onCheckedChange = { viewModel.setScreenReadAutoSummary(it) }
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider(color = GlassBorder)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    PermissionRow(
-                        title = "Microphone",
-                        granted = micGranted,
-                        actionLabel = "Grant",
-                        onAction = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-                    )
-                    PermissionRow(
-                        title = "Accessibility Service",
-                        granted = accessibilityGranted,
-                        actionLabel = "Open",
-                        onAction = {
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Permissions
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader(
+                    icon = Icons.Rounded.AccessibilityNew,
+                    title = "Permissions and Automation"
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                PermissionRow(
+                    icon = Icons.Rounded.Mic,
+                    title = "Microphone Access",
+                    granted = micGranted,
+                    actionLabel = if (micGranted) "Granted" else "Grant",
+                    onAction = {
+                        if (!micGranted) {
+                            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                PermissionRow(
+                    icon = Icons.Rounded.AccessibilityNew,
+                    title = "Accessibility Service",
+                    granted = accessibilityEnabled,
+                    actionLabel = if (accessibilityEnabled) "Active" else "Enable",
+                    onAction = {
+                        runCatching {
                             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                         }
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Local Memory Notes
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                SectionHeader(
+                    icon = Icons.Rounded.Memory,
+                    title = "Local Memory"
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = memoryKey,
+                        onValueChange = { memoryKey = it },
+                        modifier = Modifier.weight(0.45f),
+                        label = { Text("Key", color = TextSecondary) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ZaraCyan,
+                            unfocusedBorderColor = GlassBorder,
+                            focusedContainerColor = GlassSurface,
+                            unfocusedContainerColor = GlassSurface,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        )
                     )
-                    PermissionRow(
-                        title = "Overlay Window",
-                        granted = overlayGranted,
-                        actionLabel = "Allow",
-                        onAction = {
-                            val intent = Intent(
-                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                Uri.parse("package:${context.packageName}")
-                            )
-                            context.startActivity(intent)
-                        }
+                    OutlinedTextField(
+                        value = memoryValue,
+                        onValueChange = { memoryValue = it },
+                        modifier = Modifier.weight(0.55f),
+                        label = { Text("Value", color = TextSecondary) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = ZaraCyan,
+                            unfocusedBorderColor = GlassBorder,
+                            focusedContainerColor = GlassSurface,
+                            unfocusedContainerColor = GlassSurface,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        )
                     )
                 }
-
-                // Personalization & Memory
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    SectionHeader(Icons.Rounded.Memory, "Personalization & Memory")
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = prefs.userName,
-                        onValueChange = { viewModel.updateUserName(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Your Name") },
-                        singleLine = true,
-                        colors = zaraFieldColors(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = prefs.customWakeInstructions,
-                        onValueChange = { viewModel.updateCustomWakeInstructions(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Custom Assistant Instructions") },
-                        minLines = 2,
-                        maxLines = 4,
-                        colors = zaraFieldColors(),
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = memoryKeyInput,
-                            onValueChange = { memoryKeyInput = it },
-                            modifier = Modifier.weight(0.4f),
-                            placeholder = { Text("Key") },
-                            singleLine = true,
-                            colors = zaraFieldColors(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        OutlinedTextField(
-                            value = memoryValueInput,
-                            onValueChange = { memoryValueInput = it },
-                            modifier = Modifier.weight(0.6f),
-                            placeholder = { Text("Remember fact") },
-                            singleLine = true,
-                            colors = zaraFieldColors(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    TextButton(
-                        onClick = {
-                            if (memoryKeyInput.isNotBlank() && memoryValueInput.isNotBlank()) {
-                                viewModel.addMemoryNote(memoryKeyInput, memoryValueInput)
-                                memoryKeyInput = ""
-                                memoryValueInput = ""
-                            }
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        if (memoryKey.isNotBlank() && memoryValue.isNotBlank()) {
+                            viewModel.saveMemoryNote(memoryKey, memoryValue)
+                            memoryKey = ""
+                            memoryValue = ""
                         }
-                    ) {
-                        Text("+ Add Memory Note", color = ZaraCyan)
-                    }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ZaraViolet,
+                        contentColor = TextPrimary
+                    )
+                ) {
+                    Text("Save Note")
+                }
+
+                if (memoryNotes.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
                     memoryNotes.forEach { note ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "${note.noteKey}: ${note.noteValue}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(note.noteKey, style = MaterialTheme.typography.labelLarge, color = ZaraCyan)
+                                Text(note.noteValue, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            }
                             IconButton(onClick = { viewModel.deleteMemoryNote(note.id) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Delete,
-                                    contentDescription = "Delete memory",
-                                    tint = StatusOffline,
-                                    modifier = Modifier.size(18.dp)
+                                    contentDescription = "Delete note",
+                                    tint = StatusOffline
                                 )
                             }
                         }
                     }
                 }
+            }
 
-                // About
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    SectionHeader(Icons.Rounded.Info, "About Zara AI")
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Version ${BuildConfig.VERSION_NAME} • Created by Musarof Hussain",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // About
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ZaraLogo(size = 42.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Zara AI",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Version ${BuildConfig.VERSION_NAME} | Self-hosted InstaBox AI",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(16.dp)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Package: com.zaraai.assistant",
+                        text = "Package: com.zaraai.assistant | Creator: Musarof Hussain",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted
                     )
                 }
-
-                Spacer(modifier = Modifier.height(24.dp))
             }
+
+            Spacer(modifier = Modifier.height(28.dp))
         }
     }
 }
 
 @Composable
-private fun SectionHeader(icon: ImageVector, title: String) {
+private fun SectionHeader(
+    icon: ImageVector,
+    title: String
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(imageVector = icon, contentDescription = null, tint = ZaraCyan, modifier = Modifier.size(20.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = ZaraCyan,
+            modifier = Modifier.size(20.dp)
+        )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(title, style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun ModelSelectCard(
-    displayName: String,
-    modelId: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) ZaraCyan.copy(alpha = 0.16f) else GlassSurfaceStrong,
-        border = BorderStroke(1.dp, if (selected) ZaraCyan else GlassBorder)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = displayName,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (selected) ZaraCyan else TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (selected) {
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = "Selected",
-                        tint = ZaraCyan,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = modelId,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun SelectablePill(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(50),
-        color = if (selected) ZaraCyan.copy(alpha = 0.18f) else GlassSurface,
-        border = BorderStroke(1.dp, if (selected) ZaraCyan else GlassBorder)
-    ) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) ZaraCyan else TextSecondary,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold
         )
     }
 }
 
 @Composable
-private fun StatusBanner(message: String, color: Color, icon: ImageVector) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = color.copy(alpha = 0.13f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.45f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(text = message, style = MaterialTheme.typography.bodySmall, color = color)
-        }
-    }
-}
-
-@Composable
-private fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange, colors = zaraSwitchColors())
-    }
-}
-
-@Composable
 private fun PermissionRow(
+    icon: ImageVector,
     title: String,
     granted: Boolean,
     actionLabel: String,
     onAction: () -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             Icon(
-                imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.AccessibilityNew,
+                imageVector = icon,
                 contentDescription = null,
-                tint = if (granted) StatusOnline else StatusWarning,
-                modifier = Modifier.size(18.dp)
+                tint = if (granted) StatusOnline else TextSecondary,
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                Text(
-                    if (granted) "Granted" else "Action needed",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (granted) StatusOnline else StatusWarning
-                )
-            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
         }
-        if (!granted) {
-            TextButton(onClick = onAction) {
-                Text(actionLabel, color = ZaraCyan)
-            }
+        OutlinedButton(
+            onClick = onAction,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, if (granted) StatusOnline.copy(alpha = 0.6f) else GlassBorder)
+        ) {
+            Text(
+                text = actionLabel,
+                color = if (granted) StatusOnline else ZaraCyan,
+                style = MaterialTheme.typography.labelMedium
+            )
         }
     }
 }
 
-@Composable
-private fun zaraFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = ZaraCyan,
-    unfocusedBorderColor = GlassBorder,
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
-    cursorColor = ZaraCyan,
-    focusedContainerColor = GlassSurface,
-    unfocusedContainerColor = GlassSurface,
-    focusedLabelColor = ZaraCyan,
-    unfocusedLabelColor = TextSecondary,
-    focusedPlaceholderColor = TextMuted,
-    unfocusedPlaceholderColor = TextMuted
-)
-
-@Composable
-private fun zaraSwitchColors() = SwitchDefaults.colors(
-    checkedThumbColor = ObsidianBg,
-    checkedTrackColor = ZaraCyan,
-    uncheckedThumbColor = TextSecondary,
-    uncheckedTrackColor = GlassSurfaceStrong
-)
-
-@Composable
-private fun zaraSliderColors() = SliderDefaults.colors(
-    thumbColor = ZaraCyan,
-    activeTrackColor = ZaraCyan,
-    inactiveTrackColor = GlassBorder
-)
-
-private fun hasMicPermission(context: Context): Boolean {
-    return ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.RECORD_AUDIO
-    ) == PackageManager.PERMISSION_GRANTED
-}
-
-private fun isAccessibilityServiceEnabled(context: Context): Boolean {
-    if (ZaraAccessibilityService.instance != null) return true
-    val enabledServices = Settings.Secure.getString(
-        context.contentResolver,
-        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-    ) ?: return false
-    return enabledServices.contains(context.packageName, ignoreCase = true) &&
-        enabledServices.contains(ZaraAccessibilityService::class.java.simpleName, ignoreCase = true)
+private fun isZaraAccessibilityEnabled(context: Context): Boolean {
+    return try {
+        val expected = "${context.packageName}/${ZaraAccessibilityService::class.java.canonicalName}"
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabledServices)
+        while (splitter.hasNext()) {
+            val service = splitter.next()
+            if (service.equals(expected, ignoreCase = true) ||
+                service.contains(ZaraAccessibilityService::class.java.simpleName, ignoreCase = true)
+            ) {
+                return true
+            }
+        }
+        false
+    } catch (_: Exception) {
+        false
+    }
 }
