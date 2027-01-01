@@ -3,7 +3,7 @@ package com.zaraai.assistant
 import android.app.Application
 import com.zaraai.assistant.data.local.SecurePrefsManager
 import com.zaraai.assistant.data.local.ZaraDatabase
-import com.zaraai.assistant.data.remote.GeminiApiClient
+import com.zaraai.assistant.data.remote.ZaraServerClient
 
 class ZaraApplication : Application() {
 
@@ -13,13 +13,13 @@ class ZaraApplication : Application() {
     lateinit var database: ZaraDatabase
         private set
 
-    lateinit var geminiApiClient: GeminiApiClient
+    lateinit var zaraServerClient: ZaraServerClient
         private set
 
     override fun onCreate() {
         super.onCreate()
         securePrefs = SecurePrefsManager(this)
         database = ZaraDatabase.getInstance(this)
-        geminiApiClient = GeminiApiClient()
+        zaraServerClient = ZaraServerClient()
     }
 }
